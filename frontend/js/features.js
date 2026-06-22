@@ -761,14 +761,54 @@
 
   function initExpParticles() {
     expParticles = [];
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 300; i++) {
       expParticles.push({
         angle: Math.random() * Math.PI * 2,
         radius: 0.75 + Math.random() * 0.2,
         speed: 0.001 + Math.random() * 0.003,
-        size: 1.5 + Math.random() * 2,
+        size: 1.5 + Math.random() * 2.5,
+        trail: [],
+        maxTrail: 5,
       });
     }
+  }
+
+  function getFilmThicknessColor(normalizedThickness, alpha = 1.0) {
+    const t = Math.max(0, Math.min(1, normalizedThickness));
+    let r, g, b;
+    if (t < 0.25) {
+      const k = t / 0.25;
+      r = Math.round(26 + (66 - 26) * k);
+      g = Math.round(35 + (129 - 35) * k);
+      b = Math.round(245 + (245 - 245) * k);
+    } else if (t < 0.5) {
+      const k = (t - 0.25) / 0.25;
+      r = Math.round(66 + (79 - 66) * k);
+      g = Math.round(129 + (195 - 129) * k);
+      b = Math.round(245 + (247 - 245) * k);
+    } else if (t < 0.75) {
+      const k = (t - 0.5) / 0.25;
+      r = Math.round(79 + (38 - 79) * k);
+      g = Math.round(195 + (198 - 195) * k);
+      b = Math.round(247 + (218 - 247) * k);
+    } else {
+      const k = (t - 0.75) / 0.25;
+      r = Math.round(38 + (102 - 38) * k);
+      g = Math.round(198 + (187 - 198) * k);
+      b = Math.round(218 + (106 - 218) * k);
+    }
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function getWearModeColor(mode, alpha = 1.0) {
+    const colors = {
+      'full_film': { r: 76, g: 175, b: 80 },
+      'mixed_film': { r: 255, g: 152, b: 0 },
+      'boundary_mixed': { r: 255, g: 87, b: 34 },
+      'boundary': { r: 211, g: 47, b: 47 },
+    };
+    const c = colors[mode] || { r: 158, g: 158, b: 158 };
+    return `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
   }
 
   function bindExpEvents() {
@@ -866,85 +906,324 @@
       const cx = w / 2, cy = h / 2;
       const R = Math.min(w, h) * 0.3;
       const innerR = R * 0.82;
+      const eccentricity = expEcc || 0.3;
+      const shaftOffsetX = eccentricity * R * 0.15;
 
       expCtx.clearRect(0, 0, w, h);
 
       const bgGrad = expCtx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 1.5);
-      bgGrad.addColorStop(0, 'rgba(30, 60, 100, 0.4)');
-      bgGrad.addColorStop(1, 'rgba(5, 15, 30, 0.8)');
+      bgGrad.addColorStop(0, 'rgba(15, 30, 50, 0.6)');
+      bgGrad.addColorStop(1, 'rgba(5, 10, 20, 0.9)');
       expCtx.fillStyle = bgGrad;
       expCtx.fillRect(0, 0, w, h);
 
-      const filmColor = expRegime === 'full_film' ? 'rgba(79, 195, 247, 0.6)' :
-                        expRegime === 'mixed_film' ? 'rgba(255, 183, 77, 0.5)' :
-                        'rgba(244, 67, 54, 0.4)';
+      drawBearingOuter(cx, cy, R);
+
+      drawWaterFilm(cx, cy, innerR, R, eccentricity);
+
+      drawShaft(cx + shaftOffsetX, cy, innerR);
+
+      drawParticles(cx, cy, R, innerR, eccentricity);
+
+      drawVelocityVectors(cx, cy, R, innerR, eccentricity);
+
+      drawColorScale(cx, cy, R);
+
+      drawLegend(cx, cy, R, w);
+
+      expAnimationId = requestAnimationFrame(draw);
+    };
+
+    function drawBearingOuter(cx, cy, R) {
+      const bearingGrad = expCtx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.1);
+      bearingGrad.addColorStop(0, 'rgba(93, 64, 55, 0.8)');
+      bearingGrad.addColorStop(0.5, 'rgba(62, 39, 35, 0.9)');
+      bearingGrad.addColorStop(1, 'rgba(48, 30, 27, 0.95)');
 
       expCtx.beginPath();
-      expCtx.arc(cx, cy, R, 0, Math.PI * 2);
-      expCtx.fillStyle = 'rgba(62, 39, 35, 0.3)';
+      expCtx.arc(cx, cy, R * 1.05, 0, Math.PI * 2);
+      expCtx.fillStyle = bearingGrad;
       expCtx.fill();
+
       expCtx.strokeStyle = '#5d4037';
       expCtx.lineWidth = 3;
       expCtx.stroke();
 
-      const filmGrad = expCtx.createRadialGradient(
-        cx + expEcc * R * 0.1, cy, innerR * 0.95,
-        cx + expEcc * R * 0.1, cy, R * 0.98
-      );
-      filmGrad.addColorStop(0, 'rgba(79, 195, 247, 0.1)');
-      filmGrad.addColorStop(0.5, filmColor);
-      filmGrad.addColorStop(1, 'rgba(79, 195, 247, 0.05)');
+      expCtx.beginPath();
+      expCtx.arc(cx, cy, R, 0, Math.PI * 2);
+      expCtx.strokeStyle = '#8d6e63';
+      expCtx.lineWidth = 1;
+      expCtx.stroke();
+    }
+
+    function drawWaterFilm(cx, cy, innerR, R, eccentricity) {
+      const segments = 72;
+      const shaftOffsetX = eccentricity * R * 0.15;
 
       expCtx.beginPath();
-      expCtx.arc(cx, cy, R * 0.98, 0, Math.PI * 2);
-      expCtx.arc(cx + expEcc * R * 0.1, cy, innerR, 0, Math.PI * 2, true);
+      for (let i = 0; i <= segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        const xOuter = cx + Math.cos(angle) * R;
+        const yOuter = cy + Math.sin(angle) * R;
+        if (i === 0) {
+          expCtx.moveTo(xOuter, yOuter);
+        } else {
+          expCtx.lineTo(xOuter, yOuter);
+        }
+      }
+      for (let i = segments; i >= 0; i--) {
+        const angle = (i / segments) * Math.PI * 2;
+        const gapFactor = 1 - eccentricity * Math.cos(angle - Math.PI);
+        const radius = innerR * (0.92 + gapFactor * 0.08);
+        const xInner = cx + shaftOffsetX + Math.cos(angle) * radius;
+        const yInner = cy + Math.sin(angle) * radius;
+        expCtx.lineTo(xInner, yInner);
+      }
+      expCtx.closePath();
+
+      const filmGrad = expCtx.createRadialGradient(
+        cx + shaftOffsetX, cy, innerR * 0.85,
+        cx + shaftOffsetX, cy, R
+      );
+      filmGrad.addColorStop(0, getFilmThicknessColor(0.1, 0.3));
+      filmGrad.addColorStop(0.25, getFilmThicknessColor(0.25, 0.5));
+      filmGrad.addColorStop(0.5, getFilmThicknessColor(0.5, 0.65));
+      filmGrad.addColorStop(0.75, getFilmThicknessColor(0.75, 0.5));
+      filmGrad.addColorStop(1, getFilmThicknessColor(1.0, 0.3));
       expCtx.fillStyle = filmGrad;
       expCtx.fill();
 
+      const minGapAngle = Math.PI;
+      const maxGapAngle = 0;
+      const minGap = innerR * (0.92 + (1 - eccentricity) * 0.08);
+      const maxGap = innerR * (0.92 + (1 + eccentricity) * 0.08);
+
+      drawGapIndicator(cx, cy, R, minGapAngle, minGap, getFilmThicknessColor(0.05, 0.9), '最薄');
+      drawGapIndicator(cx, cy, R, maxGapAngle, maxGap, getFilmThicknessColor(1.0, 0.9), '最厚');
+    }
+
+    function drawGapIndicator(cx, cy, R, angle, gap, color, label) {
+      const xStart = cx + Math.cos(angle) * (R + 5);
+      const yStart = cy + Math.sin(angle) * (R + 5);
+      const xEnd = cx + Math.cos(angle) * (R + 25);
+      const yEnd = cy + Math.sin(angle) * (R + 25);
+
       expCtx.beginPath();
-      expCtx.arc(cx + expEcc * R * 0.1, cy, innerR, 0, Math.PI * 2);
-      expCtx.fillStyle = 'rgba(141, 110, 99, 0.6)';
-      expCtx.fill();
-      expCtx.strokeStyle = '#8d6e63';
+      expCtx.moveTo(xStart, yStart);
+      expCtx.lineTo(xEnd, yEnd);
+      expCtx.strokeStyle = color;
       expCtx.lineWidth = 2;
       expCtx.stroke();
 
-      expParticles.forEach(p => {
-        p.angle += p.speed * (expRpm / 10) * (1 + (1 - p.radius) * 0.5);
-        const px = cx + Math.cos(p.angle) * R * p.radius * 0.9 + expEcc * R * 0.05 * (1 - p.radius);
-        const py = cy + Math.sin(p.angle) * R * p.radius * 0.9;
-
-        const speedFactor = expRpm / 50;
-        const alpha = 0.3 + speedFactor * 0.6;
-
-        expCtx.beginPath();
-        expCtx.arc(px, py, p.size, 0, Math.PI * 2);
-        expCtx.fillStyle = `rgba(79, 195, 247, ${alpha})`;
-        expCtx.fill();
-      });
-
-      const centerR = R * 0.25;
       expCtx.beginPath();
-      expCtx.arc(cx + expEcc * R * 0.1, cy, centerR, 0, Math.PI * 2);
-      const centerGrad = expCtx.createRadialGradient(
-        cx + expEcc * R * 0.1 - 5, cy - 5, 0,
-        cx + expEcc * R * 0.1, cy, centerR
-      );
-      centerGrad.addColorStop(0, '#a1887f');
-      centerGrad.addColorStop(1, '#5d4037');
-      expCtx.fillStyle = centerGrad;
+      expCtx.arc(xEnd, yEnd, 4, 0, Math.PI * 2);
+      expCtx.fillStyle = color;
       expCtx.fill();
 
-      const infoY = cy - R * 0.6;
-      expCtx.fillStyle = 'rgba(0,0,0,0.5)';
-      expCtx.fillRect(cx - 80, infoY - 10, 160, 30);
-      expCtx.fillStyle = '#fff';
-      expCtx.font = 'bold 14px sans-serif';
-      expCtx.textAlign = 'center';
-      expCtx.fillText(expRpm.toFixed(0) + ' RPM', cx, infoY + 10);
+      expCtx.font = '11px sans-serif';
+      expCtx.fillStyle = color;
+      expCtx.textAlign = angle > Math.PI / 2 && angle < Math.PI * 1.5 ? 'right' : 'left';
+      const labelX = xEnd + (angle > Math.PI / 2 && angle < Math.PI * 1.5 ? -8 : 8);
+      expCtx.fillText(label, labelX, yEnd + 4);
+    }
 
-      expAnimationId = requestAnimationFrame(draw);
-    };
+    function drawShaft(cx, cy, innerR) {
+      const shaftGrad = expCtx.createRadialGradient(
+        cx - innerR * 0.3, cy - innerR * 0.3, 0,
+        cx, cy, innerR
+      );
+      shaftGrad.addColorStop(0, '#bcaaa4');
+      shaftGrad.addColorStop(0.5, '#8d6e63');
+      shaftGrad.addColorStop(1, '#5d4037');
+
+      expCtx.beginPath();
+      expCtx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      expCtx.fillStyle = shaftGrad;
+      expCtx.fill();
+      expCtx.strokeStyle = '#4e342e';
+      expCtx.lineWidth = 2;
+      expCtx.stroke();
+
+      const centerR = innerR * 0.3;
+      expCtx.beginPath();
+      expCtx.arc(cx, cy, centerR, 0, Math.PI * 2);
+      const centerGrad = expCtx.createRadialGradient(
+        cx - 5, cy - 5, 0,
+        cx, cy, centerR
+      );
+      centerGrad.addColorStop(0, '#a1887f');
+      centerGrad.addColorStop(1, '#6d4c41');
+      expCtx.fillStyle = centerGrad;
+      expCtx.fill();
+      expCtx.strokeStyle = '#5d4037';
+      expCtx.lineWidth = 1;
+      expCtx.stroke();
+
+      expCtx.beginPath();
+      expCtx.moveTo(cx - centerR * 0.8, cy);
+      expCtx.lineTo(cx + centerR * 0.8, cy);
+      expCtx.moveTo(cx, cy - centerR * 0.8);
+      expCtx.lineTo(cx, cy + centerR * 0.8);
+      expCtx.strokeStyle = '#4e342e';
+      expCtx.lineWidth = 2;
+      expCtx.stroke();
+    }
+
+    function drawParticles(cx, cy, R, innerR, eccentricity) {
+      const shaftOffsetX = eccentricity * R * 0.15;
+
+      expParticles.forEach(p => {
+        const velocityFactor = (expRpm || 10) / 30;
+        p.angle += p.speed * (expRpm / 10) * (1 + (1 - p.radius) * 0.5);
+
+        const gapFactor = 1 - eccentricity * Math.cos(p.angle - Math.PI);
+        const adjustedRadius = innerR * 0.9 + (R - innerR * 0.9) * (0.5 + gapFactor * 0.5);
+        const px = cx + shaftOffsetX * (1 - p.radius * 0.3) + Math.cos(p.angle) * adjustedRadius * p.radius;
+        const py = cy + Math.sin(p.angle) * adjustedRadius * p.radius;
+
+        p.trail.unshift({ x: px, y: py, alpha: 0.8 });
+        if (p.trail.length > p.maxTrail) {
+          p.trail.pop();
+        }
+
+        p.trail.forEach((pos, i) => {
+          const trailAlpha = pos.alpha * (1 - i / p.maxTrail) * (0.3 + velocityFactor * 0.5);
+          const thicknessColor = getFilmThicknessColor(p.radius, trailAlpha);
+          expCtx.beginPath();
+          expCtx.arc(pos.x, pos.y, p.size * (1 - i / p.maxTrail) * 0.8, 0, Math.PI * 2);
+          expCtx.fillStyle = thicknessColor;
+          expCtx.fill();
+        });
+
+        const headAlpha = 0.6 + velocityFactor * 0.3;
+        expCtx.beginPath();
+        expCtx.arc(px, py, p.size, 0, Math.PI * 2);
+        expCtx.fillStyle = getFilmThicknessColor(p.radius, headAlpha);
+        expCtx.fill();
+        expCtx.strokeStyle = getFilmThicknessColor(p.radius, 0.9);
+        expCtx.lineWidth = 0.5;
+        expCtx.stroke();
+      });
+    }
+
+    function drawVelocityVectors(cx, cy, R, innerR, eccentricity) {
+      if ((expRpm || 10) < 5) return;
+
+      const numVectors = 16;
+      const velocityFactor = (expRpm || 10) / 50;
+      const midR = (innerR + R) / 2;
+
+      for (let i = 0; i < numVectors; i++) {
+        const angle = (i / numVectors) * Math.PI * 2;
+        const gapFactor = 1 - eccentricity * Math.cos(angle - Math.PI);
+        const speedScale = gapFactor * (0.5 + velocityFactor * 0.8);
+
+        const xStart = cx + Math.cos(angle) * midR;
+        const yStart = cy + Math.sin(angle) * midR;
+
+        const tangentAngle = angle + Math.PI / 2;
+        const vectorLength = 8 + speedScale * 25;
+        const xEnd = xStart + Math.cos(tangentAngle) * vectorLength;
+        const yEnd = yStart + Math.sin(tangentAngle) * vectorLength;
+
+        const alpha = 0.2 + speedScale * 0.4;
+        expCtx.beginPath();
+        expCtx.moveTo(xStart, yStart);
+        expCtx.lineTo(xEnd, yEnd);
+        expCtx.strokeStyle = getWearModeColor(expRegime, alpha);
+        expCtx.lineWidth = 1.5;
+        expCtx.stroke();
+
+        const headLength = 4;
+        const headAngle = Math.PI / 6;
+        expCtx.beginPath();
+        expCtx.moveTo(xEnd, yEnd);
+        expCtx.lineTo(
+          xEnd - headLength * Math.cos(tangentAngle - headAngle),
+          yEnd - headLength * Math.sin(tangentAngle - headAngle)
+        );
+        expCtx.moveTo(xEnd, yEnd);
+        expCtx.lineTo(
+          xEnd - headLength * Math.cos(tangentAngle + headAngle),
+          yEnd - headLength * Math.sin(tangentAngle + headAngle)
+        );
+        expCtx.strokeStyle = getWearModeColor(expRegime, alpha * 1.2);
+        expCtx.lineWidth = 2;
+        expCtx.stroke();
+      }
+    }
+
+    function drawColorScale(cx, cy, R) {
+      const scaleX = cx + R * 1.3;
+      const scaleY = cy - R * 0.6;
+      const scaleWidth = 15;
+      const scaleHeight = R * 1.2;
+
+      for (let i = 0; i < scaleHeight; i++) {
+        const t = i / scaleHeight;
+        expCtx.fillStyle = getFilmThicknessColor(t, 0.8);
+        expCtx.fillRect(scaleX, scaleY + scaleHeight - i, scaleWidth, 1);
+      }
+
+      expCtx.strokeStyle = 'rgba(255,255,255,0.5)';
+      expCtx.lineWidth = 1;
+      expCtx.strokeRect(scaleX, scaleY, scaleWidth, scaleHeight);
+
+      expCtx.font = '10px sans-serif';
+      expCtx.fillStyle = 'rgba(255,255,255,0.8)';
+      expCtx.textAlign = 'left';
+      expCtx.fillText('水膜厚度', scaleX, scaleY - 8);
+      expCtx.fillText('厚', scaleX + scaleWidth + 5, scaleY + 5);
+      expCtx.fillText('薄', scaleX + scaleWidth + 5, scaleY + scaleHeight);
+    }
+
+    function drawLegend(cx, cy, R, w) {
+      const legendX = cx - R * 1.2;
+      const legendY = cy + R * 0.7;
+
+      const items = [
+        { label: '完全流体动压', mode: 'full_film' },
+        { label: '混合润滑', mode: 'mixed_film' },
+        { label: '边界混合', mode: 'boundary_mixed' },
+        { label: '边界润滑', mode: 'boundary' },
+      ];
+
+      expCtx.font = '11px sans-serif';
+      expCtx.textAlign = 'left';
+
+      items.forEach((item, i) => {
+        const y = legendY + i * 18;
+        const isActive = expRegime === item.mode;
+
+        expCtx.beginPath();
+        expCtx.arc(legendX + 6, y, 5, 0, Math.PI * 2);
+        expCtx.fillStyle = getWearModeColor(item.mode, isActive ? 1.0 : 0.5);
+        expCtx.fill();
+        if (isActive) {
+          expCtx.strokeStyle = '#fff';
+          expCtx.lineWidth = 2;
+          expCtx.stroke();
+        }
+
+        expCtx.fillStyle = isActive ? 'rgba(255,255,255,1.0)' : 'rgba(255,255,255,0.6)';
+        expCtx.fillText(item.label, legendX + 18, y + 4);
+      });
+
+      expCtx.font = 'bold 12px sans-serif';
+      expCtx.fillStyle = 'rgba(255,255,255,0.9)';
+      expCtx.fillText('润滑状态', legendX, legendY - 8);
+
+      const rpmText = `转速: ${expRpm || 0} RPM`;
+      const thicknessText = `水膜: ${(expFilmThickness || 0).toFixed(1)} μm`;
+      const qualityText = `质量: ${document.getElementById('expQuality')?.textContent || '--'}`;
+
+      expCtx.font = '11px sans-serif';
+      expCtx.fillStyle = 'rgba(255,255,255,0.9)';
+      expCtx.textAlign = 'right';
+      expCtx.fillText(rpmText, w - 20, legendY);
+      expCtx.fillText(thicknessText, w - 20, legendY + 18);
+      expCtx.fillText(qualityText, w - 20, legendY + 36);
+    }
 
     draw();
   }

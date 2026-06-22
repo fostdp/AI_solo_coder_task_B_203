@@ -28,35 +28,103 @@ class SedimentWearAnalyzer:
             'mild': 0.5, 'moderate': 2.0, 'severe': 10.0, 'catastrophic': 50.0
         })
 
+        self.calibration_factor = wear_config.get('calibration_factor', 1.0)
+        self.calibration_exponent = sediment_cfg.get('calibration_exponent', 0.62)
+        self.size_factor_exponent = sediment_cfg.get('size_factor_exponent', 0.38)
+        self.hardness_ratio_exponent = sediment_cfg.get('hardness_ratio_exponent', 0.55)
+
+        self.wear_modes = sediment_cfg.get('wear_modes', {})
+        self.particle_size_effect = sediment_cfg.get('particle_size_effect', {
+            'threshold_micron': 50.0,
+            'below_threshold_exponent': 0.8,
+            'above_threshold_exponent': 0.3
+        })
+        self.erosion_mechanism = sediment_cfg.get('erosion_mechanism', {
+            'critical_impact_velocity_ms': 5.0,
+            'ductile_erosion_exponent': 2.3,
+            'brittle_erosion_exponent': 2.6,
+            'transition_hardness_hb': 400
+        })
+
     def _get_material(self, material_id: str) -> Dict:
         mat = self.all_materials.get(material_id)
         if not mat:
             raise ValueError(f'未知材料: {material_id}')
         return mat
 
+    def _determine_wear_mode(self, concentration: float) -> Tuple[str, Dict]:
+        modes = self.wear_modes
+        if concentration <= 0:
+            return 'normal', modes.get('normal', {})
+        if concentration < modes.get('micro_abrasion', {}).get('threshold_concentration_kgm3', 0.1):
+            return 'normal', modes.get('normal', {})
+        elif concentration < modes.get('three_body_abrasion', {}).get('threshold_concentration_kgm3', 2.0):
+            return 'micro_abrasion', modes.get('micro_abrasion', {})
+        elif concentration < modes.get('impact_abrasion', {}).get('threshold_concentration_kgm3', 10.0):
+            return 'three_body_abrasion', modes.get('three_body_abrasion', {})
+        else:
+            return 'impact_abrasion', modes.get('impact_abrasion', {})
+
+    def _calculate_particle_size_factor(self, particle_size_um: float) -> float:
+        size_cfg = self.particle_size_effect
+        threshold = size_cfg.get('threshold_micron', 50.0)
+        if particle_size_um <= threshold:
+            exponent = size_cfg.get('below_threshold_exponent', 0.8)
+            return (particle_size_um / threshold) ** exponent
+        else:
+            exponent = size_cfg.get('above_threshold_exponent', 0.3)
+            return 1.0 + ((particle_size_um - threshold) / (1000.0 - threshold)) * exponent
+
+    def _calculate_erosion_factor(self, rpm: float, material_hardness: float) -> float:
+        R = 0.05
+        omega = rpm * 2 * math.pi / 60.0
+        v_impact = omega * R
+
+        erosion_cfg = self.erosion_mechanism
+        v_critical = erosion_cfg.get('critical_impact_velocity_ms', 5.0)
+        transition_hardness = erosion_cfg.get('transition_hardness_hb', 400)
+
+        if v_impact < v_critical:
+            return 1.0
+
+        if material_hardness >= transition_hardness:
+            exponent = erosion_cfg.get('brittle_erosion_exponent', 2.6)
+        else:
+            exponent = erosion_cfg.get('ductile_erosion_exponent', 2.3)
+
+        velocity_ratio = v_impact / v_critical
+        return 1.0 + 0.5 * (velocity_ratio - 1.0) ** exponent
+
     def calculate_abrasive_factor(
         self,
         sediment_concentration_kgm3: float,
         material_hardness_hb: float,
         particle_size_um: float = 50.0,
+        rpm: float = 30.0,
     ) -> float:
+        if sediment_concentration_kgm3 <= 0:
+            return 1.0
+
         hardness_ratio = self.sediment_hardness / max(material_hardness_hb, 1)
+        hardness_factor = max(1.0, hardness_ratio) ** self.hardness_ratio_exponent
 
-        if hardness_ratio <= 0.8:
-            base_factor = self.abrasive_factor_min
-        elif hardness_ratio >= 1.2:
-            base_factor = self.abrasive_factor_max
-        else:
-            t = (hardness_ratio - 0.8) / 0.4
-            base_factor = self.abrasive_factor_min + t * (self.abrasive_factor_max - self.abrasive_factor_min)
+        conc_normalized = sediment_concentration_kgm3 / self.critical_concentration
+        conc_factor = min(conc_normalized, 10.0) ** self.calibration_exponent
 
-        conc_factor = sediment_concentration_kgm3 / self.critical_concentration
-        conc_factor = min(conc_factor, 5.0)
+        size_factor = self._calculate_particle_size_factor(particle_size_um)
 
-        size_factor = 1.0 + 0.5 * math.log10(max(particle_size_um, 1.0) / 10.0)
-        size_factor = max(0.5, min(size_factor, 2.0))
+        erosion_factor = self._calculate_erosion_factor(rpm, material_hardness_hb)
 
-        return base_factor * (0.3 + 0.7 * conc_factor ** 0.6) * size_factor
+        mode_key, mode_cfg = self._determine_wear_mode(sediment_concentration_kgm3)
+        mode_multiplier = mode_cfg.get('wear_rate_multiplier', 1.0)
+
+        base_factor = self.abrasive_factor_min + (self.abrasive_factor_max - self.abrasive_factor_min) * \
+            min(conc_normalized / 5.0, 1.0) * hardness_factor
+
+        final_factor = base_factor * conc_factor * size_factor * erosion_factor * mode_multiplier * \
+            self.calibration_factor
+
+        return max(self.abrasive_factor_min, min(final_factor, self.abrasive_factor_max))
 
     def calculate_wear_rate(
         self,
@@ -85,40 +153,54 @@ class SedimentWearAnalyzer:
         v_slide = omega * R
 
         K_base = mat.get('wear_coefficient', 1e-8)
+        hardness_hb = mat.get('hardness_hb', 50)
+
+        wear_mode_key, mode_cfg = self._determine_wear_mode(sediment_concentration_kgm3)
+        wear_mode_name = mode_cfg.get('name', wear_mode_key)
 
         if sediment_concentration_kgm3 <= 0:
             wear_volume = K_base * load_n * sliding_distance_m
-            wear_mode = 'normal'
             abrasive_factor = 1.0
         else:
             abrasive_factor = self.calculate_abrasive_factor(
                 sediment_concentration_kgm3,
-                mat.get('hardness_hb', 50),
+                hardness_hb,
                 particle_size_um,
+                rpm,
             )
             K_total = K_base * abrasive_factor
             wear_volume = K_total * load_n * sliding_distance_m
 
-            wear_rate_per_hour = wear_volume * 3600 / sliding_distance_m * v_slide * 1e6
+        wear_rate_per_hour = wear_volume * 3600 / sliding_distance_m * v_slide * 1e6
 
-            if wear_rate_per_hour < self.wear_thresholds.get('mild', 0.5):
-                wear_mode = 'mild_abrasion'
-            elif wear_rate_per_hour < self.wear_thresholds.get('moderate', 2.0):
-                wear_mode = 'moderate_abrasion'
-            elif wear_rate_per_hour < self.wear_thresholds.get('severe', 10.0):
-                wear_mode = 'severe_abrasion'
-            else:
-                wear_mode = 'catastrophic_abrasion'
+        if wear_rate_per_hour < self.wear_thresholds.get('mild', 0.5):
+            severity_mode = 'mild'
+        elif wear_rate_per_hour < self.wear_thresholds.get('moderate', 2.0):
+            severity_mode = 'moderate'
+        elif wear_rate_per_hour < self.wear_thresholds.get('severe', 10.0):
+            severity_mode = 'severe'
+        else:
+            severity_mode = 'catastrophic'
 
         wear_depth_m = wear_volume / (2 * math.pi * R * 0.2)
         wear_depth_um = wear_depth_m * 1e6
 
         wear_rate_um_per_hour = wear_depth_um * v_slide / sliding_distance_m * 3600
 
+        hardness_ratio = self.sediment_hardness / max(hardness_hb, 1)
+        baseline_wear = self.calculate_abrasive_factor(
+            self.wear_cfg.get('reference_conditions', {}).get('sediment_concentration_kgm3', 5.0),
+            hardness_hb,
+            self.wear_cfg.get('reference_conditions', {}).get('particle_size_um', 50.0),
+            self.wear_cfg.get('reference_conditions', {}).get('rpm', 30),
+        ) if sediment_concentration_kgm3 > 0 else 1.0
+
+        baseline_ratio = abrasive_factor / baseline_wear if baseline_wear > 0 else 1.0
+
         return {
             'material_id': material_id,
             'material_name': mat['name'],
-            'material_hardness_hb': mat.get('hardness_hb', 0),
+            'material_hardness_hb': hardness_hb,
             'operating_conditions': {
                 'rpm': rpm,
                 'load_n': load_n,
@@ -131,16 +213,24 @@ class SedimentWearAnalyzer:
                 'wear_depth_um': wear_depth_um,
                 'wear_rate_um_hour': wear_rate_um_per_hour,
                 'wear_volume_rate_m3_s': wear_volume * v_slide / sliding_distance_m,
+                'calibration_applied': True,
+                'calibration_factor': self.calibration_factor,
             },
             'abrasive': {
                 'abrasive_factor': abrasive_factor,
                 'sediment_hardness_hb': self.sediment_hardness,
-                'hardness_ratio': self.sediment_hardness / max(mat.get('hardness_hb', 1), 1),
-                'wear_mode': wear_mode,
+                'hardness_ratio': hardness_ratio,
+                'wear_mode': wear_mode_name,
+                'wear_mode_key': wear_mode_key,
+                'severity_mode': severity_mode,
+                'size_factor': self._calculate_particle_size_factor(particle_size_um),
+                'erosion_factor': self._calculate_erosion_factor(rpm, hardness_hb),
+                'wear_rate_multiplier': mode_cfg.get('wear_rate_multiplier', 1.0),
             },
             'baseline_comparison': {
-                'baseline_wear_rate_um_hour': K_base * load_n * v_slide * 3600 * 1e6 / (2 * math.pi * R * 0.2),
-                'wear_increase_ratio': abrasive_factor if sediment_concentration_kgm3 > 0 else 1.0,
+                'reference_concentration_kgm3': self.wear_cfg.get('reference_conditions', {}).get('sediment_concentration_kgm3', 5.0),
+                'baseline_abrasive_factor': baseline_wear,
+                'wear_increase_ratio': baseline_ratio,
             },
         }
 
