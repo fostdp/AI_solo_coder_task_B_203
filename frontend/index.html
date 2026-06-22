@@ -14,7 +14,7 @@
         <header class="header">
             <div class="header-left">
                 <h1>🏺 古代筒车轴承水润滑流场仿真系统</h1>
-                <p class="subtitle">宋代筒车水润滑轴承 · Navier-Stokes方程 · 空化模型</p>
+                <p class="subtitle">宋代筒车水润滑轴承 · Navier-Stokes方程 · 空化模型 · 跨时代对比</p>
             </div>
             <div class="header-right">
                 <div class="bearing-selector">
@@ -32,6 +32,14 @@
             </div>
         </header>
 
+        <nav class="tab-nav">
+            <button class="tab-btn active" data-tab="monitoring">📊 实时监控</button>
+            <button class="tab-btn" data-tab="materials">🪵 材料对比</button>
+            <button class="tab-btn" data-tab="cross_era">⏳ 跨时代对比</button>
+            <button class="tab-btn" data-tab="wear">🌊 泥沙磨损</button>
+            <button class="tab-btn" data-tab="experience">🎮 虚拟体验</button>
+        </nav>
+
         <div class="alert-banner" id="alertBanner" style="display: none;">
             <div class="alert-icon">⚠️</div>
             <div class="alert-content">
@@ -40,6 +48,7 @@
             <button class="alert-close" onclick="document.getElementById('alertBanner').style.display='none'">✕</button>
         </div>
 
+        <div class="tab-content active" id="tab-monitoring">
         <div class="main-content">
             <div class="panel panel-large">
                 <div class="panel-header">
@@ -240,6 +249,265 @@
             </div>
         </div>
 
+        </div>
+
+        <!-- 材料对比面板 -->
+        <div class="tab-content" id="tab-materials">
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>🪵 轴承材料水润滑性能对比</h2>
+                        <div class="panel-controls">
+                            <label class="control-item">
+                                <span>转速 (RPM)</span>
+                                <input type="range" id="matRpm" min="5" max="100" value="30" class="slider">
+                                <span id="matRpmValue">30</span>
+                            </label>
+                            <label class="control-item">
+                                <span>载荷 (N)</span>
+                                <input type="range" id="matLoad" min="200" max="5000" value="1000" class="slider">
+                                <span id="matLoadValue">1000</span>
+                            </label>
+                            <button class="btn btn-primary" id="matCompareBtn">开始对比</button>
+                        </div>
+                    </div>
+                    <div class="panel-body">
+                        <div class="material-selector">
+                            <label><b>选择对比材料（可多选）：</b></label>
+                            <div class="material-checkboxes" id="materialCheckboxes">
+                            </div>
+                        </div>
+                        <div class="comparison-results">
+                            <canvas id="materialRadarChart" class="chart-canvas" style="height: 350px;"></canvas>
+                        </div>
+                        <div class="material-cards" id="materialCards">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>📈 转速-性能曲线</h2>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="rpmSweepChart" class="chart-canvas" style="height: 300px;"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 跨时代对比面板 -->
+        <div class="tab-content" id="tab-cross_era">
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>⏳ 古代 vs 现代：跨时代水润滑轴承对比</h2>
+                        <div class="panel-controls">
+                            <button class="btn btn-primary" id="crossEraBtn">生成对比报告</button>
+                        </div>
+                    </div>
+                    <div class="panel-body">
+                        <div class="era-comparison">
+                            <div class="era-card ancient-era">
+                                <h3>🏛️ 古代水润滑轴承</h3>
+                                <div class="era-features" id="ancientFeatures"></div>
+                                <div class="era-stats" id="ancientStats"></div>
+                            </div>
+                            <div class="era-vs">
+                                <div class="vs-text">VS</div>
+                                <div class="tech-evolution" id="techEvolution"></div>
+                            </div>
+                            <div class="era-card modern-era">
+                                <h3>🏭 现代水润滑轴承</h3>
+                                <div class="era-features" id="modernFeatures"></div>
+                                <div class="era-stats" id="modernStats"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>📊 技术演进指标对比</h2>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="evolutionChart" class="chart-canvas" style="height: 300px;"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 泥沙磨损面板 -->
+        <div class="tab-content" id="tab-wear">
+            <div class="main-content">
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>🌊 泥沙含量对磨损的影响</h2>
+                    </div>
+                    <div class="panel-body">
+                        <div class="control-group">
+                            <label>选择材料</label>
+                            <select id="wearMaterialSelect" class="select-input">
+                                <option value="tielimu">铁力木</option>
+                                <option value="yuchuangmu">愈疮木</option>
+                                <option value="xiangjiaomu">橡胶木</option>
+                                <option value="bronze">锡青铜</option>
+                                <option value="ptfe">聚四氟乙烯</option>
+                                <option value="ceramic">氧化铝陶瓷</option>
+                            </select>
+                        </div>
+                        <div class="control-group">
+                            <label>转速 (RPM): <span id="wearRpmValue">30</span></label>
+                            <input type="range" id="wearRpm" min="5" max="100" value="30" class="slider">
+                        </div>
+                        <div class="control-group">
+                            <label>载荷 (N): <span id="wearLoadValue">1000</span></label>
+                            <input type="range" id="wearLoad" min="200" max="5000" value="1000" class="slider">
+                        </div>
+                        <div class="control-group">
+                            <label>泥沙浓度 (kg/m³): <span id="wearConcValue">5</span></label>
+                            <input type="range" id="wearConc" min="0" max="50" value="5" step="0.5" class="slider">
+                        </div>
+                        <div class="wear-result">
+                            <div class="result-item">
+                                <span class="result-label">磨损速率</span>
+                                <span class="result-value" id="wearRateResult">-- μm/h</span>
+                            </div>
+                            <div class="result-item">
+                                <span class="result-label">磨损模式</span>
+                                <span class="result-value badge" id="wearModeResult">--</span>
+                            </div>
+                            <div class="result-item">
+                                <span class="result-label">磨粒系数</span>
+                                <span class="result-value" id="wearFactorResult">--</span>
+                            </div>
+                            <div class="result-item">
+                                <span class="result-label">预估寿命</span>
+                                <span class="result-value" id="wearLifeResult">-- 年</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>📈 磨损-浓度曲线</h2>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="wearCurveChart" class="chart-canvas" style="height: 300px;"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>🏆 多材料抗泥沙磨损排名</h2>
+                        <button class="btn btn-primary" id="wearCompareBtn">对比所有材料</button>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="wearCompareChart" class="chart-canvas" style="height: 300px;"></canvas>
+                        <div class="wear-recommendations" id="wearRecommendations"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 虚拟体验面板 -->
+        <div class="tab-content" id="tab-experience">
+            <div class="main-content">
+                <div class="panel panel-large">
+                    <div class="panel-header">
+                        <h2>🎮 水膜形成虚拟体验</h2>
+                        <div class="badge badge-normal" id="expRegimeBadge">边界润滑</div>
+                    </div>
+                    <div class="panel-body">
+                        <div class="experience-canvas-wrapper">
+                            <canvas id="experienceCanvas" class="experience-canvas"></canvas>
+                            <div class="experience-overlay">
+                                <div class="exp-stat">
+                                    <span class="exp-label">水膜厚度</span>
+                                    <span class="exp-value" id="expFilmThickness">-- μm</span>
+                                </div>
+                                <div class="exp-stat">
+                                    <span class="exp-label">最大压力</span>
+                                    <span class="exp-value" id="expMaxPressure">-- kPa</span>
+                                </div>
+                                <div class="exp-stat">
+                                    <span class="exp-label">润滑状态</span>
+                                    <span class="exp-value" id="expRegime">--</span>
+                                </div>
+                                <div class="exp-stat">
+                                    <span class="exp-label">质量评分</span>
+                                    <span class="exp-value" id="expQuality">--</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>🎛️ 交互控制</h2>
+                    </div>
+                    <div class="panel-body">
+                        <div class="experience-controls">
+                            <div class="control-group">
+                                <label>转速 (RPM): <span id="expRpmValue">10</span></label>
+                                <input type="range" id="expRpm" min="1" max="100" value="10" class="slider exp-slider">
+                            </div>
+                            <div class="control-group">
+                                <label>偏心率: <span id="expEccValue">0.30</span></label>
+                                <input type="range" id="expEcc" min="0.05" max="0.9" step="0.01" value="0.30" class="slider exp-slider">
+                            </div>
+                            <div class="control-group">
+                                <label>水温 (°C): <span id="expTempValue">20</span></label>
+                                <input type="range" id="expTemp" min="5" max="40" value="20" class="slider exp-slider">
+                            </div>
+                            <div class="control-group">
+                                <label>材料</label>
+                                <select id="expMaterial" class="select-input">
+                                    <option value="tielimu">铁力木 (古代)</option>
+                                    <option value="yuchuangmu">愈疮木 (古代)</option>
+                                    <option value="xiangjiaomu">橡胶木</option>
+                                    <option value="bronze">锡青铜 (现代)</option>
+                                    <option value="ptfe">PTFE (现代)</option>
+                                    <option value="ceramic">氧化铝陶瓷 (现代)</option>
+                                </select>
+                            </div>
+                            <button class="btn btn-primary btn-full" id="expSimulateBtn">🔄 模拟水膜形成</button>
+                        </div>
+                        <div class="lubrication-guide">
+                            <h4>💡 润滑状态说明</h4>
+                            <div class="guide-item">
+                                <span class="guide-dot boundary"></span>
+                                <span>边界润滑：转速低，水膜薄，表面接触多</span>
+                            </div>
+                            <div class="guide-item">
+                                <span class="guide-dot mixed"></span>
+                                <span>混合润滑：部分水膜承载，部分接触</span>
+                            </div>
+                            <div class="guide-item">
+                                <span class="guide-dot full"></span>
+                                <span>完全流体动压：完整水膜，摩擦极小</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="main-content">
+                <div class="panel panel-full">
+                    <div class="panel-header">
+                        <h2>📐 水膜厚度分布曲线</h2>
+                    </div>
+                    <div class="panel-body">
+                        <canvas id="expFilmChart" class="chart-canvas" style="height: 250px;"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <footer class="footer">
             <p>古代筒车轴承水润滑流场仿真与摩擦功耗分析系统 · 水利史研究团队</p>
         </footer>
@@ -247,6 +515,7 @@
 
     <script src="js/flow_panel.js"></script>
     <script src="js/water_bearing_3d.js"></script>
+    <script src="js/features.js"></script>
     <script src="js/main.js"></script>
 </body>
 </html>

@@ -27,6 +27,7 @@ from .models.bearing import (
     SimulationRequest,
     SimulationResponse,
 )
+from .simulation import MaterialPerformanceAnalyzer, SedimentWearAnalyzer
 from .services import (
     AlarmWebSocketService,
     DTUReceiver,
@@ -62,6 +63,12 @@ dtu = DTUReceiver(bus=bus, db=db)
 flow_sim = FlowSimulator(bus=bus)
 friction_svc = FrictionAnalyzerService(bus=bus)
 alarm_svc = AlarmWebSocketService(bus=bus)
+
+# ---------- 新材料对比与磨损分析服务 ----------
+materials_cfg = get_nested(get_bearing_config(), 'materials', {})
+wear_cfg = get_nested(get_bearing_config(), 'wear_analysis', {})
+material_analyzer = MaterialPerformanceAnalyzer(materials_cfg)
+wear_analyzer = SedimentWearAnalyzer(wear_cfg, materials_cfg)
 
 KNOWN_BEARINGS_CFG = get_nested(get_bearing_config(), 'known_bearings', [])
 KNOWN_BEARINGS = {b['id']: b for b in KNOWN_BEARINGS_CFG}
@@ -255,6 +262,273 @@ async def list_alerts(bearing_id: Optional[str] = None, limit: int = 50):
                 timestamp=r.get('timestamp') or datetime.now(timezone.utc),
             ))
     return out
+
+
+# ---------- 材料性能对比 ----------
+@app.get('/api/materials', tags=['Materials'])
+async def list_materials(category: Optional[str] = None):
+    materials = material_analyzer.list_materials(category)
+    return {
+        'category': category or 'all',
+        'count': len(materials),
+        'materials': [
+            {
+                'id': mid,
+                'name': m['name'],
+                'scientific_name': m['scientific_name'],
+                'category': 'ancient' if mid in material_analyzer.ancient_wood else 'modern',
+                'historical_period': m.get('historical_period', ''),
+                'description': m.get('description', ''),
+            }
+            for mid, m in materials.items()
+        ],
+    }
+
+
+@app.get('/api/materials/{material_id}', tags=['Materials'])
+async def get_material_detail(material_id: str):
+    mat = material_analyzer.get_material(material_id)
+    if not mat:
+        raise HTTPException(status_code=404, detail=f'材料 {material_id} 不存在')
+    return mat
+
+
+@app.get('/api/materials/{material_id}/performance', tags=['Materials'])
+async def get_material_performance(
+    material_id: str,
+    rpm: float = 30.0,
+    load_n: float = 1000.0,
+    temperature_c: float = 20.0,
+):
+    try:
+        result = material_analyzer.calculate_performance_score(
+            material_id, rpm, load_n, temperature_c,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post('/api/materials/compare', tags=['Materials'])
+async def compare_materials(payload: dict):
+    material_ids = payload.get('material_ids', [])
+    if not material_ids:
+        raise HTTPException(status_code=400, detail='请选择至少一种材料')
+    rpm = payload.get('rpm', 30.0)
+    load_n = payload.get('load_n', 1000.0)
+    temperature_c = payload.get('temperature_c', 20.0)
+    return material_analyzer.compare_materials(material_ids, rpm, load_n, temperature_c)
+
+
+@app.get('/api/materials/{material_id}/rpm_sweep', tags=['Materials'])
+async def material_rpm_sweep(
+    material_id: str,
+    rpm_min: float = 5.0,
+    rpm_max: float = 100.0,
+    rpm_steps: int = 20,
+    load_n: float = 1000.0,
+    temperature_c: float = 20.0,
+):
+    try:
+        return material_analyzer.rpm_sweep_analysis(
+            [material_id], rpm_min, rpm_max, rpm_steps, load_n, temperature_c,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---------- 跨时代对比 ----------
+@app.get('/api/comparison/cross_era', tags=['Comparison'])
+async def cross_era_comparison(
+    rpm: float = 30.0,
+    load_n: float = 1000.0,
+    temperature_c: float = 20.0,
+):
+    return material_analyzer.cross_era_comparison(rpm, load_n, temperature_c)
+
+
+# ---------- 泥沙磨损分析 ----------
+@app.get('/api/wear/sediment/{material_id}', tags=['Wear'])
+async def sediment_wear_analysis(
+    material_id: str,
+    rpm: float = 30.0,
+    load_n: float = 1000.0,
+    sediment_concentration_kgm3: float = 5.0,
+    particle_size_um: float = 50.0,
+):
+    try:
+        return wear_analyzer.calculate_wear_rate(
+            material_id, rpm, load_n, sediment_concentration_kgm3, particle_size_um,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get('/api/wear/sediment_sweep/{material_id}', tags=['Wear'])
+async def sediment_sweep_analysis(
+    material_id: str,
+    rpm: float = 30.0,
+    load_n: float = 1000.0,
+    conc_min: float = 0.0,
+    conc_max: float = 50.0,
+    conc_steps: int = 20,
+    particle_size_um: float = 50.0,
+):
+    try:
+        return wear_analyzer.sediment_sweep_analysis(
+            material_id, rpm, load_n, conc_min, conc_max, conc_steps, particle_size_um,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post('/api/wear/compare_sediment', tags=['Wear'])
+async def compare_sediment_wear(payload: dict):
+    material_ids = payload.get('material_ids', [])
+    if not material_ids:
+        raise HTTPException(status_code=400, detail='请选择至少一种材料')
+    rpm = payload.get('rpm', 30.0)
+    load_n = payload.get('load_n', 1000.0)
+    sediment_concentration = payload.get('sediment_concentration_kgm3', 5.0)
+    particle_size = payload.get('particle_size_um', 50.0)
+    return wear_analyzer.compare_sediment_wear(
+        material_ids, rpm, load_n, sediment_concentration, particle_size,
+    )
+
+
+@app.get('/api/wear/service_life/{material_id}', tags=['Wear'])
+async def estimate_service_life(
+    material_id: str,
+    initial_clearance_micron: float = 100.0,
+    max_allowable_clearance_micron: float = 200.0,
+    rpm: float = 30.0,
+    load_n: float = 1000.0,
+    sediment_concentration_kgm3: float = 0.0,
+    particle_size_um: float = 50.0,
+    daily_operation_hours: float = 8.0,
+):
+    try:
+        return wear_analyzer.estimate_service_life(
+            material_id, initial_clearance_micron, max_allowable_clearance_micron,
+            rpm, load_n, sediment_concentration_kgm3, particle_size_um,
+            daily_operation_hours,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post('/api/wear/life_comparison', tags=['Wear'])
+async def multi_material_life_comparison(payload: dict):
+    material_ids = payload.get('material_ids', [])
+    if not material_ids:
+        raise HTTPException(status_code=400, detail='请选择至少一种材料')
+    sediment_concentration = payload.get('sediment_concentration_kgm3', 5.0)
+    rpm = payload.get('rpm', 30.0)
+    load_n = payload.get('load_n', 1000.0)
+    initial_clearance = payload.get('initial_clearance_micron', 100.0)
+    max_clearance = payload.get('max_allowable_clearance_micron', 200.0)
+    return wear_analyzer.multi_material_life_comparison(
+        material_ids, sediment_concentration, rpm, load_n,
+        initial_clearance, max_clearance,
+    )
+
+
+# ---------- 公众虚拟体验 ----------
+@app.get('/api/virtual_experience/film_formation', tags=['VirtualExperience'])
+async def virtual_film_formation(
+    rpm: float = 30.0,
+    eccentricity_ratio: float = 0.3,
+    temperature_c: float = 20.0,
+    viscosity_model: str = 'andrade',
+):
+    T = temperature_c + 273.15
+    flow = flow_sim.compute(
+        rpm=rpm,
+        eccentricity_ratio=eccentricity_ratio,
+        temperature=T,
+        viscosity_model=viscosity_model,
+    )
+
+    friction = friction_svc.compute_from_flow(
+        flow, load_n=None, viscosity_model=viscosity_model,
+    )
+
+    film_thicknesses = flow['film_thickness_m']
+    h_min = flow['min_film_thickness_m']
+    h_avg = sum(film_thicknesses) / len(film_thicknesses) if film_thicknesses else 0
+    pressure_dist = flow['pressure_distribution_pa']
+    p_max = flow['max_pressure_pa']
+
+    if h_min > 0 and flow.get('effective_viscosity'):
+        lambda_val = h_min / (flow.get('effective_viscosity', 1e-3) * 1e6)
+    else:
+        lambda_val = 1.0
+
+    if lambda_val > 3:
+        regime = 'full_film'
+        regime_name = '完全流体动压润滑'
+        quality = 95
+    elif lambda_val > 1.5:
+        regime = 'mixed_film'
+        regime_name = '混合润滑'
+        quality = 75
+    elif lambda_val > 0.5:
+        regime = 'boundary_mixed'
+        regime_name = '边界-混合润滑过渡'
+        quality = 50
+    else:
+        regime = 'boundary'
+        regime_name = '边界润滑'
+        quality = 30
+
+    quality = min(100, max(0, quality + flow.get('cavitation_area_fraction', 0) * -50))
+
+    return {
+        'rpm': rpm,
+        'eccentricity_ratio': eccentricity_ratio,
+        'temperature_c': temperature_c,
+        'film': {
+            'min_thickness_micron': h_min * 1e6,
+            'avg_thickness_micron': h_avg * 1e6,
+            'thickness_distribution_micron': [h * 1e6 for h in film_thicknesses],
+            'status': flow.get('film_status', 'unknown'),
+            'rupture_risk': flow.get('film_rupture_risk', 0),
+        },
+        'pressure': {
+            'max_pressure_kpa': p_max / 1000,
+            'distribution_pa': pressure_dist,
+            'load_capacity_n': flow.get('load_capacity_n', 0),
+        },
+        'cavitation': {
+            'area_fraction': flow.get('cavitation_area_fraction', 0),
+            'max_vapor_fraction': flow.get('max_vapor_fraction', 0),
+        },
+        'friction': {
+            'friction_coefficient': friction.get('friction_coefficient', 0),
+            'power_loss_mw': friction.get('power_loss_watts', 0) * 1000,
+        },
+        'lubrication_regime': {
+            'regime': regime,
+            'name': regime_name,
+            'quality_score': quality,
+            'lambda_ratio': lambda_val,
+            'description': _get_regime_description(regime),
+        },
+        'solver': {
+            'converged': flow.get('solver_converged', False),
+            'iterations': flow.get('solver_iterations', 0),
+        },
+    }
+
+
+def _get_regime_description(regime: str) -> str:
+    descriptions = {
+        'full_film': '轴与轴承表面完全被水膜隔开，摩擦阻力小，磨损极低，是最理想的润滑状态。',
+        'mixed_film': '部分区域形成流体膜，部分区域仍有接触，润滑效果较好，适合中等载荷工况。',
+        'boundary_mixed': '处于边界润滑向混合润滑过渡阶段，水膜较薄，需注意磨损和发热。',
+        'boundary': '主要依靠边界润滑，表面直接接触较多，摩擦和磨损较大，应控制载荷和转速。',
+    }
+    return descriptions.get(regime, '')
 
 
 # ---------- WebSocket ----------

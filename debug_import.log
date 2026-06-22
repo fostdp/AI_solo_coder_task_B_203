@@ -1,0 +1,21 @@
+Step 1: Starting import test
+Step 2: Importing config...
+Step 2: OK - config imported
+Step 3: Importing database...
+Step 3: OK - database imported
+Step 4: Importing messaging...
+Step 4: OK - messaging imported
+Step 5: Importing simulation modules...
+Step 5: OK - simulation modules imported
+Step 6: Importing services...
+Step 6: OK - services imported
+Step 7: Importing main app...
+Step 7: OK - main app imported
+App title: Ancient Water Wheel Bearing Water Lubrication Simulation
+Number of routes: 29
+Material routes: 5
+Wear routes: 5
+Cross-era routes: 1
+Virtual experience routes: 1
+Total new routes: 12
+All imports successful!
