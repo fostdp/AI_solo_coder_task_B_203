@@ -69,6 +69,17 @@ class SedimentWearAnalyzer:
     ) -> Dict:
         mat = self._get_material(material_id)
 
+        if rpm <= 0:
+            raise ValueError(f'转速必须为正数，当前值: {rpm}')
+        if load_n <= 0:
+            raise ValueError(f'载荷必须为正数，当前值: {load_n}')
+        if sediment_concentration_kgm3 < 0:
+            raise ValueError(f'泥沙浓度不能为负数，当前值: {sediment_concentration_kgm3}')
+        if particle_size_um <= 0:
+            raise ValueError(f'颗粒尺寸必须为正数，当前值: {particle_size_um}')
+        if sliding_distance_m <= 0:
+            raise ValueError(f'滑动距离必须为正数，当前值: {sliding_distance_m}')
+
         R = 0.05
         omega = rpm * 2 * math.pi / 60.0
         v_slide = omega * R
@@ -235,6 +246,13 @@ class SedimentWearAnalyzer:
         particle_size_um: float = 50.0,
         daily_operation_hours: float = 8.0,
     ) -> Dict:
+        if initial_clearance_micron < 0:
+            raise ValueError(f'初始间隙不能为负数，当前值: {initial_clearance_micron}')
+        if max_allowable_clearance_micron < 0:
+            raise ValueError(f'最大允许间隙不能为负数，当前值: {max_allowable_clearance_micron}')
+        if daily_operation_hours < 0:
+            raise ValueError(f'日运行时间不能为负数，当前值: {daily_operation_hours}')
+
         wear = self.calculate_wear_rate(
             material_id, rpm, load_n, sediment_concentration_kgm3, particle_size_um,
         )
@@ -242,10 +260,14 @@ class SedimentWearAnalyzer:
         wear_rate = wear['wear']['wear_rate_um_hour']
 
         allowable_wear_um = max_allowable_clearance_micron - initial_clearance_micron
-        total_wear_um = allowable_wear_um
+        total_wear_um = max(0, allowable_wear_um)
 
-        if wear_rate <= 0:
-            life_hours = float('inf')
+        if wear_rate <= 0 or total_wear_um <= 0:
+            life_hours = float('inf') if wear_rate <= 0 and total_wear_um > 0 else 0.0
+            life_days = float('inf') if wear_rate <= 0 and total_wear_um > 0 else 0.0
+            life_years = float('inf') if wear_rate <= 0 and total_wear_um > 0 else 0.0
+        elif daily_operation_hours <= 0:
+            life_hours = total_wear_um / wear_rate
             life_days = float('inf')
             life_years = float('inf')
         else:

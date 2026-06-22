@@ -441,6 +441,13 @@ async def virtual_film_formation(
     temperature_c: float = 20.0,
     viscosity_model: str = 'andrade',
 ):
+    if rpm <= 0:
+        raise HTTPException(status_code=400, detail=f'转速必须为正数，当前值: {rpm}')
+    if eccentricity_ratio < 0 or eccentricity_ratio > 1:
+        raise HTTPException(status_code=400, detail=f'偏心率必须在0-1之间，当前值: {eccentricity_ratio}')
+    if viscosity_model not in ['andrade', 'power_law', 'exponential']:
+        raise HTTPException(status_code=400, detail=f'无效粘度模型: {viscosity_model}，可选值: andrade, power_law, exponential')
+
     T = temperature_c + 273.15
     flow = flow_sim.compute(
         rpm=rpm,

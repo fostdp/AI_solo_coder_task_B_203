@@ -33,9 +33,15 @@ class MaterialPerformanceAnalyzer:
         load_n: float = 1000.0,
         temperature_c: float = 20.0,
     ) -> Dict:
+        if not material_id:
+            raise ValueError('材料ID不能为空')
         mat = self.get_material(material_id)
         if not mat:
             raise ValueError(f'未知材料: {material_id}')
+        if rpm <= 0:
+            raise ValueError(f'转速必须为正数，当前值: {rpm}')
+        if load_n <= 0:
+            raise ValueError(f'载荷必须为正数，当前值: {load_n}')
 
         R = 0.05
         L = 0.2
